@@ -18,7 +18,9 @@
     "build": "pnpm --filter user-app --filter admin-app build",
     "build:user": "pnpm --filter user-app build",
     "build:admin": "pnpm --filter admin-app build",
-    "scan:secrets": "node scripts/scan-secrets.js"
+    "scan:secrets": "node scripts/scan-secrets.js",
+    "test": "node --test tests/security.test.mjs",
+    "test:security": "node --test tests/security.test.mjs"
   },
   "dependencies": {
     "concurrently": "^10.0.5",
