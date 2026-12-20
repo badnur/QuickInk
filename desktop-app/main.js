@@ -1234,6 +1234,11 @@ async function prepareDocumentForPrinting(srcPdfPath, effectivePageRange, nup = 
     return app.getVersion()
   })
 
+  // True only for unpackaged (development) runs; packaged releases never show dev OTP hints
+  ipcMain.handle('app:is-dev-build', () => {
+    return !app.isPackaged
+  })
+
   ipcMain.handle('updater:check', async () => {
     if (!autoUpdater) return { success: false, error: 'Auto-updater not available in this environment' }
     try {

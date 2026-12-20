@@ -18,6 +18,7 @@ const desktopBridge = {
 
   // Auto Updater & App Version
   getVersion: () => ipcRenderer.invoke('app:get-version'),
+  isDevBuild: () => ipcRenderer.invoke('app:is-dev-build'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   restartForUpdate: () => ipcRenderer.invoke('updater:restart'),
   onUpdateStatus: (callback) => {
