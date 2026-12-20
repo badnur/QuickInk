@@ -727,3 +727,33 @@ describe('Zero-Retention Privacy & Storage Deletion Tests', () => {
   })
 })
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REGRESSION: no universal OTP bypass code in desktop auth
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('Desktop OTP verification', async () => {
+  const fs = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const files = [
+    'user-app/app/api/desktop/auth/route.js',
+    'desktop-app/src/app.js',
+    'desktop-app/src/index.html',
+  ]
+
+  for (const rel of files) {
+    test(`${rel} has no hardcoded universal OTP`, () => {
+      const src = fs.readFileSync(path.join(root, rel), 'utf8')
+      assert.equal(/['"`>]123456['"`<]/.test(src), false, 'universal code 123456 must not be accepted or shown')
+    })
+  }
+
+  test('server only echoes dev_otp outside production', () => {
+    const src = fs.readFileSync(path.join(root, 'user-app/app/api/desktop/auth/route.js'), 'utf8')
+    assert.match(src, /EXPOSE_DEV_OTP = process\.env\.NODE_ENV !== 'production'/)
+    for (const m of src.matchAll(/dev_otp:([^\n]*)/g)) {
+      assert.match(m[1], /EXPOSE_DEV_OTP/)
+    }
+  })
+})

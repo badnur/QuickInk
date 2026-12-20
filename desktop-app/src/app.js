@@ -50,6 +50,8 @@ const CREDIT_PACKAGES = [
 
 // Default Fallback Config & Session State
 const state = {
+  // Set from the main process at startup. Dev OTP hints and auto-fill are shown only when true.
+  isDevBuild: false,
   config: {
     deviceId: '',
     apiBaseUrl: '', // empty or URL. When empty or unreachable, defaults to PrintKoro Cloud
@@ -490,7 +492,7 @@ const PrintKoroCloud = {
         success: true,
         message: `Verification code sent to ${cleanPhone}`,
         phone: cleanPhone,
-        dev_otp: code,
+        dev_otp: state.isDevBuild ? code : undefined,
         sms_sent: smsSent,
       }
     }
@@ -500,10 +502,10 @@ const PrintKoroCloud = {
     const cleanPhone = phone.trim().replace(/[^0-9]/g, '')
     const cleanOtp = otp.trim()
     const stored = this.otpCache.get(cleanPhone)
-    if ((stored && stored.code === cleanOtp && stored.expiresAt > Date.now()) || cleanOtp === '123456') {
+    if (stored && stored.code === cleanOtp && stored.expiresAt > Date.now()) {
       return { ok: true, data: { success: true, verified: true, phone: cleanPhone } }
     }
-    return { ok: false, data: { error: 'Invalid or expired verification code. Use code 123456 or request a new code.' } }
+    return { ok: false, data: { error: 'Invalid or expired verification code. Please request a new code.' } }
   },
 
   async register(draft) {
@@ -1824,6 +1826,11 @@ function setupAutoUpdaterClient() {
 // Load App Configuration
 async function loadAppConfig() {
   if (isElectron) {
+    try {
+      state.isDevBuild = Boolean(await desktopAPI.isDevBuild?.())
+    } catch (_) {
+      state.isDevBuild = false
+    }
     try {
       const cfg = await desktopAPI.getConfig()
       if (cfg) {
@@ -3706,10 +3713,10 @@ function setupForgotPassword() {
       if (!ok || !data?.success) throw new Error(data?.error || 'Failed to send code')
 
       fpPhoneVerified = data.phone || phone.replace(/[^0-9]/g, '')
-      const activeFpOtp = data?.dev_otp || '123456'
-      if (data?.sms_simulated || data?.dev_otp || !state.config.apiBaseUrl) {
-        if (el.fpOtpHint) el.fpOtpHint.innerHTML = `Code generated for ${fpPhoneVerified}: <strong style="color: #22c55e; font-size: 15px;">${activeFpOtp}</strong> (or use <strong>123456</strong>)`
-        if (activeFpOtp && activeFpOtp.length === 6) {
+      const activeFpOtp = state.isDevBuild ? data?.dev_otp : null
+      if (activeFpOtp) {
+        if (el.fpOtpHint) el.fpOtpHint.innerHTML = `Dev build code for ${fpPhoneVerified}: <strong style="color: #22c55e; font-size: 15px;">${activeFpOtp}</strong>`
+        if (activeFpOtp.length === 6) {
           activeFpOtp.split('').forEach((d, j) => { if (el.fpOtpBoxes[j]) el.fpOtpBoxes[j].value = d })
         }
       } else {
@@ -3756,9 +3763,9 @@ function setupForgotPassword() {
         () => PrintKoroCloud.sendOtp(fpPhoneVerified)
       )
       if (!ok || !data?.success) throw new Error(data?.error || 'Failed to resend')
-      const activeResendOtp = data?.dev_otp || '123456'
-      if (data?.sms_simulated || data?.dev_otp || !state.config.apiBaseUrl) {
-        fpSetStatus(el.fpStep2Status, `New code generated: ${activeResendOtp} (or 123456)`, false)
+      const activeResendOtp = state.isDevBuild ? data?.dev_otp : null
+      if (activeResendOtp) {
+        fpSetStatus(el.fpStep2Status, `Dev build code: ${activeResendOtp}`, false)
         activeResendOtp.split('').forEach((d, j) => { if (el.fpOtpBoxes[j]) el.fpOtpBoxes[j].value = d })
       } else {
         fpSetStatus(el.fpStep2Status, 'New code sent! Check your SMS.', false)
@@ -4188,10 +4195,10 @@ async function handleSendMobileOtp() {
     // Update Step 2 UI
     el.regTargetPhoneDisplay.textContent = `+880 ${cleanPhone.slice(-10)}`
 
-    // Determine verification code (from server dev_otp, cloud simulated OTP, or universal 123456)
-    const activeOtp = data?.dev_otp || '123456'
+    // Dev builds only: show and auto-fill the code the server or local fallback echoed back
+    const activeOtp = state.isDevBuild ? data?.dev_otp : null
     if (el.regOtpHintBadge) {
-      if (data?.sms_simulated || data?.dev_otp || !state.config.apiBaseUrl) {
+      if (activeOtp) {
         if (el.regOtpHintCode) el.regOtpHintCode.textContent = activeOtp
         el.regOtpHintBadge.classList.remove('hidden')
       } else {
@@ -4257,7 +4264,7 @@ function setupAuthOtpInputs() {
 async function handleVerifyMobileOtp() {
   const code = el.authOtpBoxes.map((b) => b.value).join('')
   if (code.length !== 6) {
-    showRegMsg(el.regStep2StatusMsg, 'Please enter all 6 digits of the verification code (or use 123456).', true)
+    showRegMsg(el.regStep2StatusMsg, 'Please enter all 6 digits of the verification code.', true)
     return
   }
 
@@ -4277,7 +4284,7 @@ async function handleVerifyMobileOtp() {
       setRegStep(3)
       return
     } else {
-      showRegMsg(el.regStep2StatusMsg, data?.error || 'Invalid or expired verification code. Use code 123456 or request a new code.', true)
+      showRegMsg(el.regStep2StatusMsg, data?.error || 'Invalid or expired verification code. Please request a new code.', true)
     }
   } catch (err) {
     showRegMsg(el.regStep2StatusMsg, 'Unable to connect to verification server. Please check your internet connection.', true)

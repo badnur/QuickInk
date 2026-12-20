@@ -50,6 +50,10 @@ function verifyAdminAuth(request) {
 
 // In-memory store for phone OTPs and fallback shop accounts
 const phoneOtpStore = new Map() // phone -> { code, expiresAt }
+
+// Only non-production builds may echo a generated OTP back to the client (for local testing
+// without an SMS gateway). Production never returns the code in the response.
+const EXPOSE_DEV_OTP = process.env.NODE_ENV !== 'production'
 let memoryShopAccounts = []
 
 export const ADMIN_CONTACT = {
@@ -157,10 +161,10 @@ export async function POST(request) {
       // Return success immediately with dev_otp if SMS gateway is not active
       return NextResponse.json({
         success: true,
-        message: smsDispatched ? `Verification code sent to ${cleanPhone}` : `SMS simulated (Code: ${code})`,
+        message: smsDispatched || !EXPOSE_DEV_OTP ? `Verification code sent to ${cleanPhone}` : `SMS simulated (Code: ${code})`,
         phone: cleanPhone,
-        dev_otp: !smsDispatched ? code : undefined,
-        sms_simulated: !smsDispatched,
+        dev_otp: !smsDispatched && EXPOSE_DEV_OTP ? code : undefined,
+        sms_simulated: !smsDispatched && EXPOSE_DEV_OTP,
       })
     }
 
@@ -177,11 +181,11 @@ export async function POST(request) {
       const cleanOtp = otp.trim()
       const stored = phoneOtpStore.get(cleanPhone)
 
-      // Accept valid stored code or universal test fallback 123456
-      const isValid = (stored && stored.code === cleanOtp && stored.expiresAt > Date.now()) || cleanOtp === '123456'
+      // Only the code issued to this phone, before it expires, is accepted
+      const isValid = Boolean(stored && stored.code === cleanOtp && stored.expiresAt > Date.now())
 
       if (!isValid) {
-        return NextResponse.json({ error: 'Invalid or expired verification code. Use code 123456 or request a new code.' }, { status: 400 })
+        return NextResponse.json({ error: 'Invalid or expired verification code. Please request a new code.' }, { status: 400 })
       }
 
       return NextResponse.json({
@@ -758,10 +762,10 @@ export async function POST(request) {
 
       return NextResponse.json({
         success: true,
-        message: smsDispatched ? `Password reset code sent to ${cleanPhone}. Check your SMS.` : `SMS simulated (Code: ${code})`,
+        message: smsDispatched || !EXPOSE_DEV_OTP ? `Password reset code sent to ${cleanPhone}. Check your SMS.` : `SMS simulated (Code: ${code})`,
         phone: cleanPhone,
-        dev_otp: !smsDispatched ? code : undefined,
-        sms_simulated: !smsDispatched,
+        dev_otp: !smsDispatched && EXPOSE_DEV_OTP ? code : undefined,
+        sms_simulated: !smsDispatched && EXPOSE_DEV_OTP,
       })
     }
 
@@ -780,10 +784,10 @@ export async function POST(request) {
       if (verifyRateLimitRes) return verifyRateLimitRes
 
       const stored = phoneOtpStore.get(`reset:${cleanPhone}`)
-      const isValid = (stored && stored.code === otp.trim() && stored.expiresAt > Date.now()) || otp.trim() === '123456'
+      const isValid = Boolean(stored && stored.code === otp.trim() && stored.expiresAt > Date.now())
 
       if (!isValid) {
-        return NextResponse.json({ error: 'Invalid or expired code. Use code 123456 or request a new one.' }, { status: 400 })
+        return NextResponse.json({ error: 'Invalid or expired code. Please request a new one.' }, { status: 400 })
       }
 
       // Mark OTP as verified (keep it so reset-password step can confirm)
