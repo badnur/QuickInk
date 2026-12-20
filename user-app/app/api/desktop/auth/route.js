@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import crypto from 'crypto'
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limiter'
+import { sendSms } from '@/lib/sms'
 
 export const dynamic = 'force-dynamic'
 
@@ -134,25 +135,12 @@ export async function POST(request) {
 
       console.log(`[Desktop Auth] Mobile verification code generated for ${cleanPhone}: ${code}`)
 
-      // Dispatch SMS via configured SMS Gateway (FraudChecker Link)
-      const smsApiKey = process.env.SMS_API_KEY || '42fc1e917497409da3d3ffc7622e566e'
-      let smsDispatched = false
-
-      if (smsApiKey) {
-        try {
-          const smsMessage = encodeURIComponent(`Your PrintKoro verification code is: ${code}. Valid for 10 minutes.`)
-          const smsUrl = `https://fraudchecker.link/api/v1/sms/?api_key=${smsApiKey}&number=${cleanPhone}&message=${smsMessage}`
-          fetch(smsUrl)
-            .then((r) => r.json())
-            .then((d) => console.log(`[Desktop Auth] SMS dispatched to ${cleanPhone}:`, d))
-            .catch((e) => console.warn('[Desktop Auth SMS Warning]:', e.message))
-          smsDispatched = true
-        } catch (e) {
-          console.warn('[Desktop Auth SMS Dispatch Error]:', e.message)
-        }
-      } else {
-        console.warn(`[Desktop Auth] SMS_API_KEY not configured. Verification code logged: ${code}`)
-      }
+      // Dispatch SMS via the server-side gateway helper (key comes from SMS_API_KEY env)
+      const smsDispatched = sendSms(
+        cleanPhone,
+        `Your PrintKoro verification code is: ${code}. Valid for 10 minutes.`,
+        '[Desktop Auth]'
+      )
 
       // Return success immediately with dev_otp if SMS gateway is not active
       return NextResponse.json({
@@ -737,24 +725,12 @@ export async function POST(request) {
 
       console.log(`[Reset OTP] Password reset code for ${cleanPhone}: ${code}`)
 
-      // Dispatch SMS via configured SMS Gateway (FraudChecker Link)
-      const smsApiKey = process.env.SMS_API_KEY || '42fc1e917497409da3d3ffc7622e566e'
-      let smsDispatched = false
-      if (smsApiKey) {
-        try {
-          const smsMessage = encodeURIComponent(`PrintKoro Password Reset: Your verification code is ${code}. Valid for 10 minutes. Do NOT share this code.`)
-          const smsUrl = `https://fraudchecker.link/api/v1/sms/?api_key=${smsApiKey}&number=${cleanPhone}&message=${smsMessage}`
-          fetch(smsUrl)
-            .then((r) => r.json())
-            .then((d) => console.log(`[Reset OTP] SMS sent to ${cleanPhone}:`, d))
-            .catch((e) => console.warn('[Reset OTP SMS Warning]:', e.message))
-          smsDispatched = true
-        } catch (e) {
-          console.warn('[Reset OTP SMS Dispatch Error]:', e.message)
-        }
-      } else {
-        console.warn(`[Reset OTP] SMS_API_KEY not configured. Password reset code logged: ${code}`)
-      }
+      // Dispatch SMS via the server-side gateway helper (key comes from SMS_API_KEY env)
+      const smsDispatched = sendSms(
+        cleanPhone,
+        `PrintKoro Password Reset: Your verification code is ${code}. Valid for 10 minutes. Do NOT share this code.`,
+        '[Reset OTP]'
+      )
 
       return NextResponse.json({
         success: true,

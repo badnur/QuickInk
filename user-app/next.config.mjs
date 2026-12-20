@@ -15,6 +15,17 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // The desktop terminal (Electron, file:// origin) calls this route for
+        // SMS verification. No cookies are used, so a wildcard origin is safe.
+        source: '/api/desktop/auth',
+        headers: [
+          { key: 'Access-Control-Allow-Origin', value: '*' },
+          { key: 'Access-Control-Allow-Methods', value: 'POST, OPTIONS' },
+          { key: 'Access-Control-Allow-Headers', value: 'Content-Type' },
+          { key: 'Access-Control-Max-Age', value: '86400' },
+        ],
+      },
+      {
         source: '/:path*',
         headers: [
           {

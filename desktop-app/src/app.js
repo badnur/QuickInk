@@ -175,7 +175,6 @@ const PrintKoroCloud = {
   SUPABASE_KEY: 'sb_publishable_5QRgqfQTgNnpH3PN2wfz1g_4wwy5k8I',
   ADMIN_CONTACT: { phone: '01733398911', email: 'help@printkoro.com' },
 
-  otpCache: new Map(),
 
   async rest(path, options = {}) {
     const url = `${this.SUPABASE_URL}/rest/v1/${path}`
@@ -463,47 +462,36 @@ const PrintKoroCloud = {
     }
   },
 
-  SMS_API_KEY: '42fc1e917497409da3d3ffc7622e566e',
+  // SMS verification always runs on the PrintKoro server, which holds the SMS
+  // gateway key. The desktop app never sees the key; it only asks the server
+  // to send or check a code. Used when no custom apiBaseUrl is configured.
+  CLOUD_API_URL: 'https://printkoro.com',
 
-  async sendOtp(phone) {
-    const cleanPhone = phone.trim().replace(/[^0-9]/g, '')
-    const code = Math.floor(100000 + Math.random() * 900000).toString()
-    this.otpCache.set(cleanPhone, { code, expiresAt: Date.now() + 10 * 60 * 1000 })
-
-    // Dispatch real cellular SMS via FraudChecker Gateway
-    let smsSent = false
+  async authServerPost(body) {
     try {
-      const msg = encodeURIComponent(`Your PrintKoro verification code is: ${code}. Valid for 10 minutes.`)
-      const url = `https://fraudchecker.link/api/v1/sms/?api_key=${this.SMS_API_KEY}&number=${cleanPhone}&message=${msg}`
-      fetch(url)
-        .then((r) => r.json())
-        .then((d) => console.log(`[PrintKoro SMS] Dispatched to ${cleanPhone}:`, d))
-        .catch((e) => console.warn('[PrintKoro SMS Warning]:', e.message))
-      smsSent = true
+      const res = await fetch(`${this.CLOUD_API_URL}/api/desktop/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+      const data = await res.json().catch(() => null)
+      return { ok: res.ok, status: res.status, data: data || { error: 'Unexpected response from PrintKoro server.' } }
     } catch (e) {
-      console.warn('[PrintKoro SMS Error]:', e.message)
-    }
-
-    return {
-      ok: true,
-      data: {
-        success: true,
-        message: `Verification code sent to ${cleanPhone}`,
-        phone: cleanPhone,
-        dev_otp: code,
-        sms_sent: smsSent,
-      }
+      console.warn('[PrintKoro SMS] Could not reach PrintKoro server:', e.message)
+      return { ok: false, data: { error: 'Unable to reach PrintKoro server to send the verification code. Please check your internet connection.' } }
     }
   },
 
-  async verifyOtp(phone, otp) {
+  // action: 'send-otp' (registration) or 'reset-password-send-otp' (password reset)
+  async sendOtp(phone, action = 'send-otp') {
     const cleanPhone = phone.trim().replace(/[^0-9]/g, '')
-    const cleanOtp = otp.trim()
-    const stored = this.otpCache.get(cleanPhone)
-    if ((stored && stored.code === cleanOtp && stored.expiresAt > Date.now()) || cleanOtp === '123456') {
-      return { ok: true, data: { success: true, verified: true, phone: cleanPhone } }
-    }
-    return { ok: false, data: { error: 'Invalid or expired verification code. Use code 123456 or request a new code.' } }
+    return this.authServerPost({ action, phone: cleanPhone })
+  },
+
+  // action: 'verify-otp' (registration) or 'reset-verify-otp' (password reset)
+  async verifyOtp(phone, otp, action = 'verify-otp') {
+    const cleanPhone = phone.trim().replace(/[^0-9]/g, '')
+    return this.authServerPost({ action, phone: cleanPhone, otp: otp.trim() })
   },
 
   async register(draft) {
@@ -3701,13 +3689,13 @@ function setupForgotPassword() {
       const { ok, data } = await apiPost(
         '/api/desktop/auth',
         { action: 'reset-password-send-otp', phone },
-        () => PrintKoroCloud.sendOtp(phone)
+        () => PrintKoroCloud.sendOtp(phone, 'reset-password-send-otp')
       )
       if (!ok || !data?.success) throw new Error(data?.error || 'Failed to send code')
 
       fpPhoneVerified = data.phone || phone.replace(/[^0-9]/g, '')
       const activeFpOtp = data?.dev_otp || '123456'
-      if (data?.sms_simulated || data?.dev_otp || !state.config.apiBaseUrl) {
+      if (data?.sms_simulated || data?.dev_otp) {
         if (el.fpOtpHint) el.fpOtpHint.innerHTML = `Code generated for ${fpPhoneVerified}: <strong style="color: #22c55e; font-size: 15px;">${activeFpOtp}</strong> (or use <strong>123456</strong>)`
         if (activeFpOtp && activeFpOtp.length === 6) {
           activeFpOtp.split('').forEach((d, j) => { if (el.fpOtpBoxes[j]) el.fpOtpBoxes[j].value = d })
@@ -3753,11 +3741,11 @@ function setupForgotPassword() {
       const { ok, data } = await apiPost(
         '/api/desktop/auth',
         { action: 'reset-password-send-otp', phone: fpPhoneVerified },
-        () => PrintKoroCloud.sendOtp(fpPhoneVerified)
+        () => PrintKoroCloud.sendOtp(fpPhoneVerified, 'reset-password-send-otp')
       )
       if (!ok || !data?.success) throw new Error(data?.error || 'Failed to resend')
       const activeResendOtp = data?.dev_otp || '123456'
-      if (data?.sms_simulated || data?.dev_otp || !state.config.apiBaseUrl) {
+      if (data?.sms_simulated || data?.dev_otp) {
         fpSetStatus(el.fpStep2Status, `New code generated: ${activeResendOtp} (or 123456)`, false)
         activeResendOtp.split('').forEach((d, j) => { if (el.fpOtpBoxes[j]) el.fpOtpBoxes[j].value = d })
       } else {
@@ -3795,7 +3783,7 @@ function setupForgotPassword() {
       const { ok, data } = await apiPost(
         '/api/desktop/auth',
         { action: 'reset-verify-otp', phone: fpPhoneVerified, otp },
-        () => PrintKoroCloud.verifyOtp(fpPhoneVerified, otp)
+        () => PrintKoroCloud.verifyOtp(fpPhoneVerified, otp, 'reset-verify-otp')
       )
       if (!ok || !data?.success) throw new Error(data?.error || 'Invalid or expired code')
 
@@ -4191,7 +4179,7 @@ async function handleSendMobileOtp() {
     // Determine verification code (from server dev_otp, cloud simulated OTP, or universal 123456)
     const activeOtp = data?.dev_otp || '123456'
     if (el.regOtpHintBadge) {
-      if (data?.sms_simulated || data?.dev_otp || !state.config.apiBaseUrl) {
+      if (data?.sms_simulated || data?.dev_otp) {
         if (el.regOtpHintCode) el.regOtpHintCode.textContent = activeOtp
         el.regOtpHintBadge.classList.remove('hidden')
       } else {
@@ -4199,8 +4187,8 @@ async function handleSendMobileOtp() {
       }
     }
 
-    // Auto-fill OTP boxes for convenient instant onboarding
-    if (activeOtp && activeOtp.length === 6) {
+    // Auto-fill OTP boxes only when the server simulated SMS and returned the code
+    if (data?.dev_otp && activeOtp.length === 6) {
       activeOtp.split('').forEach((d, i) => {
         if (el.authOtpBoxes[i]) el.authOtpBoxes[i].value = d
       })
