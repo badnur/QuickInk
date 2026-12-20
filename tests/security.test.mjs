@@ -5,8 +5,9 @@
  * They test: upload validation, rate limiting, PDF resource limits,
  * error response sanitation, secret scanning, input validation.
  * 
- * Run: node --test security.test.mjs
- * Or:  pnpm exec jest security.test.mjs (if jest configured)
+ * Runner: Node's built-in test runner (node:test). Jest is NOT used.
+ * Run from the repo root:  pnpm test:security
+ *                     or:  node --test tests/security.test.mjs
  */
 
 import assert from 'node:assert/strict'
